@@ -1,0 +1,681 @@
+import { Button, CheckBox, ComboBox, LineEdit, Slider, SpinBox, Switch, ScrollView, ListView, Palette } from "std-widgets.slint";
+
+export struct SourceRow { key: string, name: string, detail: string, enabled: bool }
+export struct LookCard { name: string, description: string, sung: color, unsung: color, next: color, face: color, bold: bool, minimal: bool, chosen: bool }
+
+// The Fluent look of the C# window: Mica-like base, a raised content layer, and cards.
+export global Theme {
+    in-out property <bool> dark: true;
+    out property <color> base: dark ? #202020 : #f3f3f3;
+    out property <color> layer: dark ? #272727 : #f9f9f9;
+    out property <color> layer-stroke: dark ? #1c1c1c : #e5e5e5;
+    out property <color> card: dark ? #2b2b2b : #ffffff;
+    out property <color> card-hover: dark ? #323232 : #f6f6f6;
+    out property <color> card-stroke: dark ? #1d1d1d : #e5e5e5;
+    out property <color> text: dark ? #ffffff : #1b1b1b;
+    out property <color> hint: dark ? #c5c5c5 : #5d5d5d;
+    out property <color> subtle: dark ? #ffffff0f : #0000000a;
+    out property <color> subtle-press: dark ? #ffffff0a : #00000006;
+    out property <color> accent: #E5263B;
+    out property <color> accent-text: dark ? #ff99a4 : #b3122a;
+}
+
+export global Util {
+    pure callback parse-colour(string) -> color;
+}
+
+component Icon inherits Text {
+    font-family: "Segoe Fluent Icons";
+    color: Theme.text;
+    vertical-alignment: center;
+    horizontal-alignment: center;
+}
+
+component PageTitle inherits Text {
+    font-size: 28px;
+    font-weight: 600;
+    color: Theme.text;
+}
+
+component Group inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    color: Theme.text;
+    // GroupTitle: 14 SemiBold with room above it.
+    height: self.preferred-height + 22px;
+    vertical-alignment: bottom;
+}
+
+component Hint inherits Text {
+    font-size: 12px;
+    color: Theme.hint;
+    wrap: word-wrap;
+}
+
+component NavItem inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    height: 40px;
+    border-radius: 5px;
+    background: selected || touch.has-hover ? Theme.subtle : transparent;
+    touch := TouchArea { clicked => { root.clicked(); } }
+    Rectangle {
+        x: 0; y: (parent.height - self.height) / 2;
+        width: 3px; height: selected ? 16px : 0px;
+        border-radius: 1.5px;
+        background: Theme.accent;
+        animate height { duration: 160ms; easing: ease-out; }
+    }
+    HorizontalLayout {
+        padding-left: 14px; spacing: 0px;
+        Icon { text: glyph; font-size: 16px; width: 30px; horizontal-alignment: left; }
+        Text { text: label; font-size: 14px; color: Theme.text; vertical-alignment: center; }
+    }
+}
+
+// A settings row: icon, title and hint on the left, its control on the right (the C# Card).
+component Card inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in property <string> glyph;
+    border-radius: 8px;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.card-stroke;
+    min-height: 64px;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; padding-top: 12px; padding-bottom: 12px;
+        spacing: 16px;
+        if glyph != "": Icon { text: glyph; font-size: 18px; width: 20px; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: title; font-size: 14px; color: Theme.text; wrap: word-wrap; }
+            if hint != "": Hint { text: hint; }
+        }
+        VerticalLayout { alignment: center; HorizontalLayout { spacing: 6px; @children } }
+    }
+}
+
+// A card holding anything, laid out top to bottom.
+component Wide inherits Rectangle {
+    border-radius: 8px;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.card-stroke;
+    VerticalLayout {
+        padding-left: 16px; padding-right: 16px; padding-top: 12px; padding-bottom: 12px;
+        spacing: 6px;
+        @children
+    }
+}
+
+component Toggle inherits HorizontalLayout {
+    in-out property <bool> checked;
+    callback toggled();
+    spacing: 10px;
+    min-width: 92px;
+    alignment: end;
+    Text { text: checked ? "On" : "Off"; color: Theme.text; vertical-alignment: center; }
+    Switch { checked <=> root.checked; toggled => { root.toggled(); } }
+}
+
+component SliderBox inherits HorizontalLayout {
+    in property <float> minimum;
+    in property <float> maximum;
+    in property <float> step: 1;
+    in property <string> unit;
+    in property <int> decimals: 0;
+    in-out property <float> value;
+    callback changed();
+    spacing: 8px;
+    Slider {
+        width: 220px;
+        minimum: root.minimum; maximum: root.maximum; step: root.step;
+        value <=> root.value;
+        changed(v) => { root.value = Math.round(v / root.step) * root.step; root.changed(); }
+    }
+    Text {
+        width: 64px; horizontal-alignment: right; vertical-alignment: center; color: Theme.text;
+        text: (decimals == 0 ? Math.round(value) : Math.round(value * 10) / 10) + " " + unit;
+    }
+}
+
+component ColourBox inherits HorizontalLayout {
+    in-out property <string> value;
+    callback edited();
+    spacing: 10px;
+    Rectangle {
+        width: 30px; height: 30px; border-radius: 15px;
+        border-width: 2px; border-color: #80808060;
+        background: Util.parse-colour(value);
+    }
+    LineEdit { width: 124px; text <=> root.value; placeholder-text: "#RRGGBB"; edited => { root.edited(); } }
+}
+
+export component SettingsWindow inherits Window {
+    title: "LycRomanise Settings";
+    icon: @image-url("../assets/logo.png");
+    preferred-width: 1020px;
+    preferred-height: 720px;
+    min-width: 760px;
+    min-height: 520px;
+    background: Theme.base;
+    default-font-family: "Segoe UI Variable Text";
+
+    in-out property <int> page: 0;
+    in-out property <bool> dark <=> Theme.dark;
+    in property <string> version;
+    in property <string> saved-text: "Changes apply instantly";
+    in property <string> lyrics-bar-song: "Open the lyrics screen";
+    in property <string> update-text;
+
+    // Now playing
+    in property <string> song-title;
+    in property <string> song-info;
+    in property <string> song-offset;
+
+    // Appearance
+    in property <[LookCard]> looks;
+    in property <bool> custom-look;
+    in-out property <int> display-index;
+    in-out property <int> style-index;
+    in-out property <float> word-lift;
+    in-out property <bool> word-glow;
+    in-out property <int> motion-index;
+    in-out property <float> lyrics-font-size;
+    in-out property <bool> lyrics-on-top;
+    in-out property <string> unsung;
+    in-out property <string> sung;
+    in-out property <string> next-line;
+    in-out property <string> sub-colour;
+    in-out property <string> outline-colour;
+    in-out property <string> font-family;
+    in-out property <float> font-size;
+    in-out property <bool> bold;
+    in-out property <float> outline-width;
+    in-out property <bool> glow;
+    in-out property <bool> smooth;
+    in-out property <int> theme-index;
+
+    // Lyrics
+    in-out property <bool> translation;
+    in-out property <int> language-index;
+    in-out property <bool> backing;
+    in-out property <bool> next-line-shown;
+    in-out property <bool> title-card;
+
+    // Sources
+    in-out property <[SourceRow]> sources;
+    in-out property <bool> prefer-word;
+    in-out property <string> spicy-key;
+    in property <string> spicy-status;
+    in-out property <string> imported-folder;
+
+    // Spotify
+    in-out property <string> spotify-client-id;
+    in property <string> spotify-status;
+    in property <bool> spotify-logged-in;
+    in property <string> redirect-uri;
+    in-out property <bool> prefetch;
+
+    // Strip and window
+    in-out property <bool> locked;
+    in-out property <bool> hide-lock-icon;
+    in-out property <float> strip-width;
+    in-out property <int> align-index;
+    in-out property <bool> hide-paused;
+    in-out property <bool> hide-with-lyrics;
+    in-out property <bool> taskbar;
+
+    // Timing
+    in-out property <float> offset-ms;
+    in property <string> this-song;
+    in property <int> saved-offsets;
+
+    // Web
+    in-out property <bool> web-enabled;
+    in-out property <int> web-port;
+    in property <string> web-url;
+    in-out property <bool> hide-strip;
+    in-out property <bool> now-playing-file;
+    in property <string> data-folder;
+
+    // General
+    in-out property <bool> start-with-windows;
+    in-out property <bool> only-music-apps;
+    in-out property <bool> check-updates;
+    in-out property <bool> hotkeys;
+
+    callback changed();
+    callback look-picked(int);
+    callback move-source(int, int);
+    callback restore-sources();
+    callback refetch();
+    callback open-folder();
+    callback change-folder();
+    callback open-data();
+    callback open-url(string);
+    callback copy(string);
+    callback save-key();
+    callback spotify-login();
+    callback spotify-logout();
+    callback check-updates-now();
+    callback open-lyrics();
+    callback open-picker();
+    callback nudge(int);
+    callback clear-offsets();
+    callback reset-position();
+    callback import-file();
+
+    init => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
+    changed page => { scroller.viewport-y = 0; }
+    changed dark => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
+
+    HorizontalLayout {
+        // ---- the sidebar
+        VerticalLayout {
+            width: 250px;
+            padding-left: 10px; padding-right: 6px; padding-top: 14px; padding-bottom: 12px;
+            spacing: 2px;
+            HorizontalLayout {
+                padding-left: 10px; padding-bottom: 18px; spacing: 10px;
+                Image { source: @image-url("../assets/logo.png"); width: 34px; height: 34px; }
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: "LycRomanise"; font-weight: 600; font-size: 15px; color: Theme.text; }
+                    Text { text: "v" + version; font-size: 11px; color: Theme.text.with-alpha(0.6); }
+                }
+            }
+            NavItem { glyph: "\u{E8D6}"; label: "Now playing"; selected: page == 0; clicked => { page = 0; } }
+            NavItem { glyph: "\u{E790}"; label: "Appearance"; selected: page == 1; clicked => { page = 1; } }
+            NavItem { glyph: "\u{E8C1}"; label: "Lyrics & romanization"; selected: page == 2; clicked => { page = 2; } }
+            NavItem { glyph: "\u{E8F1}"; label: "Lyric sources"; selected: page == 3; clicked => { page = 3; } }
+            NavItem { glyph: "\u{E77B}"; label: "Spotify account"; selected: page == 4; clicked => { page = 4; } }
+            NavItem { glyph: "\u{E7F4}"; label: "Strip & window"; selected: page == 5; clicked => { page = 5; } }
+            NavItem { glyph: "\u{E916}"; label: "Timing"; selected: page == 6; clicked => { page = 6; } }
+            NavItem { glyph: "\u{E774}"; label: "Web view & OBS"; selected: page == 7; clicked => { page = 7; } }
+            NavItem { glyph: "\u{E946}"; label: "General & about"; selected: page == 8; clicked => { page = 8; } }
+            Rectangle { vertical-stretch: 1; }
+            // The red "Full lyrics" card.
+            bar := Rectangle {
+                height: 60px;
+                border-radius: 10px;
+                background: @linear-gradient(135deg, #E5263B 0%, #7A0F1E 100%);
+                opacity: bar-touch.pressed ? 0.75 : bar-touch.has-hover ? 0.88 : 1.0;
+                bar-touch := TouchArea { clicked => { root.open-lyrics(); } mouse-cursor: pointer; }
+                HorizontalLayout {
+                    padding-left: 14px; padding-right: 14px; spacing: 12px;
+                    Icon { text: "\u{E8BC}"; font-size: 20px; color: white; }
+                    VerticalLayout {
+                        alignment: center; horizontal-stretch: 1;
+                        Text { text: "Full lyrics"; color: white; font-weight: 600; font-size: 14px; }
+                        Text { text: lyrics-bar-song; color: #FFFFFFD9; font-size: 11px; overflow: elide; }
+                    }
+                    Icon { text: "\u{E76C}"; font-size: 12px; color: white; }
+                }
+            }
+            if update-text != "": Rectangle {
+                height: 36px; border-radius: 8px; background: Theme.subtle;
+                TouchArea { clicked => { page = 8; } mouse-cursor: pointer; }
+                HorizontalLayout {
+                    padding-left: 12px; spacing: 10px;
+                    Icon { text: "\u{E896}"; color: Theme.accent-text; width: 16px; }
+                    Text { text: update-text; font-size: 12px; color: Theme.text; vertical-alignment: center; }
+                }
+            }
+            HorizontalLayout { padding-left: 12px; Text { text: saved-text; font-size: 11px; color: Theme.text.with-alpha(0.55); height: 26px; vertical-alignment: center; } }
+        }
+
+        // ---- the page
+        Rectangle {
+            horizontal-stretch: 1;
+            background: Theme.layer;
+            border-top-left-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.layer-stroke;
+            scroller := ScrollView {
+                VerticalLayout {
+                    padding-left: 36px; padding-right: 36px; padding-top: 28px; padding-bottom: 28px;
+                    spacing: 4px;
+                    alignment: start;
+
+                    // ================= Now playing
+                    if page == 0: VerticalLayout {
+                        spacing: 4px;
+                        PageTitle { text: "Now playing"; height: self.preferred-height + 18px; vertical-alignment: top; }
+                        Rectangle {
+                            border-radius: 12px;
+                            background: @linear-gradient(110deg, #0E0E10 0%, #6E0B18 100%);
+                            border-width: 1px; border-color: #FFFFFF2E;
+                            VerticalLayout {
+                                padding-left: 24px; padding-right: 24px; padding-top: 20px; padding-bottom: 20px;
+                                spacing: 4px;
+                                Text { text: song-title; font-size: 24px; font-weight: 600; color: white; wrap: word-wrap; }
+                                Text { text: song-info; color: #FFFFFFCC; wrap: word-wrap; }
+                                Text { text: song-offset; color: #FFFFFFCC; }
+                                HorizontalLayout {
+                                    padding-top: 14px; spacing: 6px; alignment: start;
+                                    Button { text: "Full lyrics"; primary: true; clicked => { root.open-lyrics(); } }
+                                    Button { text: "Choose lyrics\u{2026}"; clicked => { root.open-picker(); } }
+                                    Button { text: "Search again"; clicked => { root.refetch(); } }
+                                    Button { text: "Earlier"; clicked => { root.nudge(250); } }
+                                    Button { text: "Later"; clicked => { root.nudge(-250); } }
+                                    Button { text: "Reset timing"; clicked => { root.nudge(0); } }
+                                }
+                                HorizontalLayout {
+                                    padding-top: 6px; alignment: start;
+                                    Button { text: "Import lyrics file\u{2026}"; clicked => { root.import-file(); } }
+                                }
+                            }
+                        }
+                        Group { text: "Quick settings"; }
+                        Card { title: "Lock the strip"; hint: "Unlock from the tray icon."; glyph: "\u{E72E}";
+                            Toggle { checked <=> locked; toggled => { root.changed(); } } }
+                        Card { title: "What the strip shows"; glyph: "\u{E8D2}";
+                            ComboBox { min-width: 220px; model: ["Romanized only", "Original + romanized", "Original only"]; current-index <=> display-index; selected => { root.changed(); } } }
+                        Card { title: "Show translation"; glyph: "\u{F2B7}";
+                            Toggle { checked <=> translation; toggled => { root.changed(); } } }
+                    }
+
+                    // ================= Appearance
+                    if page == 1: VerticalLayout {
+                        spacing: 4px;
+                        PageTitle { text: "Appearance"; }
+                        Text { text: "Pick a look, then fine-tune its colours, font and effects."; color: Theme.text.with-alpha(0.7); wrap: word-wrap; height: self.preferred-height + 14px; vertical-alignment: top; }
+                        Group { text: "Looks"; }
+                        if custom-look: Hint { text: "Your look is custom. Picking a look below replaces its colours, font and effects."; }
+                        gallery := Rectangle {
+                            property <int> cols: Math.max(1, Math.floor((self.width + 8px) / 228px));
+                            property <length> cw: (self.width - (cols - 1) * 8px) / cols;
+                            height: Math.ceil(looks.length / cols) * 160px;
+                            for l[i] in looks: Rectangle {
+                                x: Math.mod(i, cols) * (cw + 8px);
+                                y: Math.floor(i / cols) * 160px;
+                                width: cw; height: 152px;
+                                border-radius: 8px;
+                                background: lt.has-hover ? Theme.card-hover : Theme.card;
+                                border-width: l.chosen ? 2px : 1px;
+                                border-color: l.chosen ? Theme.accent : Theme.card-stroke;
+                                lt := TouchArea { clicked => { root.look-picked(i); } mouse-cursor: pointer; }
+                                VerticalLayout {
+                                    padding: 12px; spacing: 0px;
+                                    Text { text: l.name; font-weight: 600; font-size: 14px; color: Theme.text; }
+                                    Hint { text: l.description; height: 34px; overflow: elide; }
+                                    Rectangle {
+                                        border-radius: 8px; background: l.face;
+                                        VerticalLayout {
+                                            padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px;
+                                            HorizontalLayout { alignment: start;
+                                                Text { text: "Sing "; color: l.sung; font-size: 17px; font-weight: l.bold ? 700 : 600; }
+                                                Text { text: "along"; color: l.unsung; font-size: 17px; font-weight: l.bold ? 700 : 600; }
+                                            }
+                                            Text { text: l.minimal ? " " : "the next line"; color: l.next.with-alpha(0.8); font-size: 11px; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Group { text: "Layout"; }
+                        Card { title: "Strip layout"; hint: "Classic: the line and the next one straight under it. Minimal: one line."; glyph: "\u{E8A1}";
+                            ComboBox { min-width: 220px; model: ["Classic", "Minimal"]; current-index <=> style-index; selected => { root.changed(); } } }
+                        Card { title: "Words lift as they're sung"; hint: "The Apple Music touch."; glyph: "\u{E74A}";
+                            SliderBox { minimum: 0; maximum: 8; step: 0.5; decimals: 1; unit: "px"; value <=> word-lift; changed => { root.changed(); } } }
+                        Card { title: "Glow on sung words"; glyph: "\u{E706}";
+                            Toggle { checked <=> word-glow; toggled => { root.changed(); } } }
+                        Group { text: "Full lyrics window"; }
+                        Card { title: "Motion"; hint: "How words lift and glow and how the lines move."; glyph: "\u{E8BC}";
+                            ComboBox { min-width: 220px; model: ["Apple Music", "Glow", "Float", "Calm", "Snappy"]; current-index <=> motion-index; selected => { root.changed(); } } }
+                        Card { title: "Text size"; glyph: "\u{E8E9}";
+                            SliderBox { minimum: 14; maximum: 96; unit: "px"; value <=> lyrics-font-size; changed => { root.changed(); } } }
+                        Card { title: "Keep it on top of other windows"; glyph: "\u{E718}";
+                            Toggle { checked <=> lyrics-on-top; toggled => { root.changed(); } } }
+                        Group { text: "Colours"; }
+                        Card { title: "Not yet sung"; glyph: "\u{E790}"; ColourBox { value <=> unsung; edited => { root.changed(); } } }
+                        Card { title: "Sung"; hint: "The colour sweeps across each word as it is sung."; glyph: "\u{E790}"; ColourBox { value <=> sung; edited => { root.changed(); } } }
+                        Card { title: "Next line"; glyph: "\u{E790}"; ColourBox { value <=> next-line; edited => { root.changed(); } } }
+                        Card { title: "Romanization and translation"; glyph: "\u{E790}"; ColourBox { value <=> sub-colour; edited => { root.changed(); } } }
+                        Card { title: "Outline"; glyph: "\u{E790}"; ColourBox { value <=> outline-colour; edited => { root.changed(); } } }
+                        Group { text: "Text"; }
+                        Card { title: "Font"; hint: "Japanese, Korean and Chinese fall back to Yu Gothic, Malgun Gothic and YaHei."; glyph: "\u{E8D2}";
+                            LineEdit { width: 240px; text <=> font-family; edited => { root.changed(); } } }
+                        Card { title: "Size"; glyph: "\u{E8E9}";
+                            SliderBox { minimum: 16; maximum: 96; unit: "px"; value <=> font-size; changed => { root.changed(); } } }
+                        Card { title: "Bold"; glyph: "\u{E8DD}"; Toggle { checked <=> bold; toggled => { root.changed(); } } }
+                        Card { title: "Outline width"; glyph: "\u{E7C9}";
+                            SliderBox { minimum: 0; maximum: 8; step: 0.5; decimals: 1; unit: "px"; value <=> outline-width; changed => { root.changed(); } } }
+                        Card { title: "Glow"; glyph: "\u{E706}"; Toggle { checked <=> glow; toggled => { root.changed(); } } }
+                        Card { title: "Smooth sweep"; glyph: "\u{E8AB}"; Toggle { checked <=> smooth; toggled => { root.changed(); } } }
+                        Group { text: "Settings window"; }
+                        Card { title: "Theme"; glyph: "\u{E793}";
+                            ComboBox { min-width: 220px; model: ["Use Windows setting", "Dark", "Light"]; current-index <=> theme-index; selected => { root.changed(); } } }
+                    }
+
+                    // ================= Lyrics & romanization
+                    if page == 2: VerticalLayout {
+                        spacing: 4px;
+                        PageTitle { text: "Lyrics & romanization"; }
+                        Text { text: "Korean, Japanese, Chinese, Cyrillic, Greek, Arabic, Hebrew and Devanagari lyrics can be shown in Latin letters."; color: Theme.text.with-alpha(0.7); wrap: word-wrap; height: self.preferred-height + 14px; vertical-alignment: top; }
+                        Card { title: "What the strip shows"; hint: "Where the source has its own romanization (Apple Music, Spicy Lyrics) it is used, timed to the words."; glyph: "\u{E8D2}";
+                            ComboBox { min-width: 220px; model: ["Romanized only", "Original + romanized", "Original only"]; current-index <=> display-index; selected => { root.changed(); } } }
+                        Card { title: "Show translation"; glyph: "\u{F2B7}"; Toggle { checked <=> translation; toggled => { root.changed(); } } }
+                        Card { title: "Translation language"; hint: "Used when the source has none: Musixmatch's community translations."; glyph: "\u{E775}";
+                            ComboBox { min-width: 220px; current-index <=> language-index; selected => { root.changed(); }
+                                model: ["English", "Spanish", "Portuguese", "French", "German", "Italian", "Japanese", "Korean", "Chinese (Simplified)", "Chinese (Traditional)", "Russian", "Turkish", "Indonesian", "Vietnamese", "Thai", "Arabic", "Hindi"]; } }
+                        Card { title: "Backing vocals"; hint: "The (oh, yeah) sung under a line, where the source has them."; glyph: "\u{E720}";
+                            Toggle { checked <=> backing; toggled => { root.changed(); } } }
+                        Card { title: "Next line preview"; glyph: "\u{E8A9}"; Toggle { checked <=> next-line-shown; toggled => { root.changed(); } } }
+                        Card { title: "Song title card"; glyph: "\u{E8EC}"; Toggle { checked <=> title-card; toggled => { root.changed(); } } }
+                    }
+
+                    // ================= Lyric sources
+                    if page == 3: VerticalLayout {
+                        spacing: 4px;
+                        PageTitle { text: "Lyric sources"; }
+                        Text { text: "Asked from the top down. The first word-synced answer wins; a line-synced one is kept while the rest are asked for word sync."; color: Theme.text.with-alpha(0.7); wrap: word-wrap; height: self.preferred-height + 14px; vertical-alignment: top; }
+                        for s[i] in sources: Rectangle {
+                            border-radius: 8px; background: Theme.card; border-width: 1px; border-color: Theme.card-stroke;
+                            opacity: s.enabled ? 1.0 : 0.75;
+                            HorizontalLayout {
+                                padding-left: 16px; padding-right: 16px; padding-top: 12px; padding-bottom: 12px; spacing: 0px;
+                                Text { text: i + 1; width: 34px; font-size: 18px; font-weight: 600; color: Theme.text.with-alpha(0.45); vertical-alignment: center; }
+                                VerticalLayout {
+                                    alignment: center; horizontal-stretch: 1;
+                                    Text { text: s.name; font-size: 14px; font-weight: 600; color: Theme.text; }
+                                    Hint { text: s.detail; }
+                                    if s.key == "spicy": Text { text: spicy-key == "" ? "Needs a key (add it below)" : (spicy-status == "" ? "Key set" : spicy-status); font-size: 12px; color: Theme.accent-text; }
+                                }
+                                HorizontalLayout {
+                                    spacing: 4px; alignment: end;
+                                    VerticalLayout { alignment: center; Button { text: "\u{2191}"; enabled: i > 0; clicked => { root.move-source(i, -1); } } }
+                                    VerticalLayout { alignment: center; Button { text: "\u{2193}"; enabled: i < sources.length - 1; clicked => { root.move-source(i, 1); } } }
+                                    Rectangle { width: 6px; }
+                                    Toggle { checked: s.enabled; toggled => { sources[i].enabled = self.checked; root.changed(); } }
+                                }
+                            }
+                        }
+                        HorizontalLayout { padding-top: 6px; alignment: start; Button { text: "Restore default order"; clicked => { root.restore-sources(); } } }
+                        Group { text: "Spicy Lyrics key"; }
+                        Wide {
+                            HorizontalLayout { spacing: 6px; alignment: start;
+                                LineEdit { width: 260px; text <=> spicy-key; placeholder-text: "sl_pk_\u{2026}"; input-type: password; }
+                                Button { text: "Save"; primary: true; clicked => { root.save-key(); } }
+                                Button { text: "Get a key"; clicked => { root.open-url("https://developers.spicylyrics.org/dashboard"); } }
+                            }
+                            Hint { text: "Sign up at Spicy Lyrics for Developers, create an application, allow \"No origin header\", and paste its publishable key (sl_pk_\u{2026}). It is stored encrypted for your Windows account."; }
+                        }
+                        Group { text: "Imported lyrics"; }
+                        Wide {
+                            HorizontalLayout { spacing: 6px; alignment: start;
+                                LineEdit { width: 360px; text: imported-folder; read-only: true; }
+                                Button { text: "Change\u{2026}"; clicked => { root.change-folder(); } }
+                                Button { text: "Open"; clicked => { root.open-folder(); } }
+                            }
+                            Hint { text: "Put .lrc (including enhanced word-timed LRC), .ttml or .txt files here, named \"Artist - Title\". Subfolders are searched too."; }
+                        }
+                        Group { text: "Behaviour"; }
+                        Card { title: "Keep looking for word sync"; hint: "Off: the first source with synced lyrics wins, which is faster."; glyph: "\u{E8EF}";
+                            Toggle { checked <=> prefer-word; toggled => { root.changed(); } } }
+                    }
+
+                    // ================= Spotify
+                    if page == 4: VerticalLayout {
+                        spacing: 4px;
+                        PageTitle { text: "Spotify account"; }
+                        Text { text: "Optional, and not needed for lyrics or the full lyrics window. It only adds prefetching of the next song in your queue. Spotify requires the account that creates the developer app to have Premium; without one, skip this page."; color: Theme.text.with-alpha(0.7); wrap: word-wrap; height: self.preferred-height + 14px; vertical-alignment: top; }
+                        Group { text: "What it adds"; }
+                        Wide { Text { color: Theme.text; wrap: word-wrap; text: "\u{2022} The exact Spotify track ID and ISRC, so Spicy Lyrics and BiniLyrics always match the right recording.\n\u{2022} The lyrics of the next song in your queue are looked up ahead of time, so they appear the moment it starts.\n\u{2022} The full-size cover for the lyrics window."; } }
+                        Group { text: "Set up (once)"; }
+                        Wide {
+                            Text { color: Theme.text; wrap: word-wrap; text: "1. Open the Spotify Developer Dashboard and create an app (any name).\n2. Under Redirect URIs add exactly the address below, tick \"Web API\", and save.\n3. Copy the app's Client ID, paste it here, and press Log in."; }
+                            HorizontalLayout { padding-top: 8px; spacing: 6px; alignment: start;
+                                LineEdit { width: 300px; text: redirect-uri; read-only: true; }
+                                Button { text: "Copy"; clicked => { root.copy(redirect-uri); } }
+                                Button { text: "Open dashboard"; clicked => { root.open-url("https://developer.spotify.com/dashboard"); } }
+                            }
+                        }
+                        Card { title: "Client ID"; glyph: "\u{E8D7}"; LineEdit { width: 330px; text <=> spotify-client-id; edited => { root.changed(); } } }
+                        Card { title: "Account"; glyph: "\u{E77B}";
+                            Button { text: spotify-logged-in ? "Log in again" : "Log in with Spotify"; primary: true; clicked => { root.spotify-login(); } }
+                            Button { text: "Log out"; clicked => { root.spotify-logout(); } } }
+                        Wide { Text { text: spotify-status; font-size: 15px; font-weight: 600; color: Theme.text; wrap: word-wrap; } }
+                        Card { title: "Prefetch the next song's lyrics"; hint: "Uses your queue; needs the login."; glyph: "\u{E896}";
+                            Toggle { checked <=> prefetch; toggled => { root.changed(); } } }
+                    }
+
+                    // ================= Strip & window
+                    if page == 5: VerticalLayout {
+                        spacing: 4px;
+                        PageTitle { text: "Strip & window"; height: self.preferred-height + 18px; vertical-alignment: top; }
+                        Card { title: "Lock the strip"; glyph: "\u{E72E}"; Toggle { checked <=> locked; toggled => { root.changed(); } } }
+                        Card { title: "Hide the lock button"; glyph: "\u{E785}"; Toggle { checked <=> hide-lock-icon; toggled => { root.changed(); } } }
+                        Card { title: "Width"; glyph: "\u{E740}";
+                            SliderBox { minimum: 400; maximum: 2400; step: 10; unit: "px"; value <=> strip-width; changed => { root.changed(); } } }
+                        Card { title: "Text alignment"; glyph: "\u{E8E3}";
+                            ComboBox { min-width: 220px; model: ["Centre", "Left", "Right"]; current-index <=> align-index; selected => { root.changed(); } } }
+                        Card { title: "Hide while paused"; glyph: "\u{E769}"; Toggle { checked <=> hide-paused; toggled => { root.changed(); } } }
+                        Card { title: "Hide while the full lyrics window is open"; hint: "The strip comes back when you close or minimize it."; glyph: "\u{E8A7}";
+                            Toggle { checked <=> hide-with-lyrics; toggled => { root.changed(); } } }
+                        Card { title: "Taskbar button"; hint: "Lets OBS window capture and other tools find the strip."; glyph: "\u{E75B}";
+                            Toggle { checked <=> taskbar; toggled => { root.changed(); } } }
+                        Card { title: "Reset position"; hint: "Back to the top centre of the main screen."; glyph: "\u{E7AD}";
+                            Button { text: "Reset"; clicked => { root.reset-position(); } } }
+                    }
+
+                    // ================= Timing
+                    if page == 6: VerticalLayout {
+                        spacing: 4px;
+                        PageTitle { text: "Timing"; }
+                        Text { text: "Positive shows lyrics earlier. Per-song timing can also be nudged from the strip with Ctrl + mouse wheel."; color: Theme.text.with-alpha(0.7); wrap: word-wrap; height: self.preferred-height + 14px; vertical-alignment: top; }
+                        Card { title: "All songs"; glyph: "\u{E916}";
+                            SliderBox { minimum: -3000; maximum: 3000; step: 50; unit: "ms"; value <=> offset-ms; changed => { root.changed(); } } }
+                        Card { title: "This song"; hint: this-song; glyph: "\u{E8D6}";
+                            Button { text: "\u{2212}0.25 s"; clicked => { root.nudge(-250); } }
+                            Button { text: "+0.25 s"; clicked => { root.nudge(250); } }
+                            Button { text: "Reset"; clicked => { root.nudge(0); } } }
+                        Card { title: "Songs with their own timing"; hint: saved-offsets + " saved"; glyph: "\u{E8F1}";
+                            Button { text: "Clear all"; clicked => { root.clear-offsets(); } } }
+                    }
+
+                    // ================= Web view & OBS
+                    if page == 7: VerticalLayout {
+                        spacing: 4px;
+                        PageTitle { text: "Web view & OBS"; }
+                        Text { text: "Show the lyrics on a phone, tablet or as an OBS browser source on the same network."; color: Theme.text.with-alpha(0.7); wrap: word-wrap; height: self.preferred-height + 14px; vertical-alignment: top; }
+                        Card { title: "Web view"; glyph: "\u{E774}"; Toggle { checked <=> web-enabled; toggled => { root.changed(); } } }
+                        Card { title: "Port"; hint: "Port changes apply after a restart."; glyph: "\u{E968}";
+                            SpinBox { width: 120px; minimum: 1024; maximum: 65535; value <=> web-port; edited => { root.changed(); } } }
+                        Card { title: "Link for phones"; hint: web-url; glyph: "\u{E8EA}";
+                            Button { text: "Copy"; clicked => { root.copy(web-url); } }
+                            Button { text: "Open"; clicked => { root.open-url(web-url); } } }
+                        Card { title: "Link for OBS (transparent)"; hint: web-url + "obs"; glyph: "\u{E714}";
+                            Button { text: "Copy"; clicked => { root.copy(web-url + "obs"); } } }
+                        Card { title: "Hide lyrics on this PC"; hint: "Only the web view shows them."; glyph: "\u{ED1A}";
+                            Toggle { checked <=> hide-strip; toggled => { root.changed(); } } }
+                        Group { text: "Song title file"; }
+                        Card { title: "Keep LycRomanise.txt up to date"; hint: "For an OBS Text (GDI+) source with \"Read from file\"."; glyph: "\u{E8A5}";
+                            Toggle { checked <=> now-playing-file; toggled => { root.changed(); } } }
+                        Card { title: "File location"; hint: data-folder; glyph: "\u{E838}";
+                            Button { text: "Open folder"; clicked => { root.open-data(); } } }
+                    }
+
+                    // ================= General & about
+                    if page == 8: VerticalLayout {
+                        spacing: 4px;
+                        PageTitle { text: "General & about"; height: self.preferred-height + 18px; vertical-alignment: top; }
+                        Card { title: "Start with Windows"; glyph: "\u{E7E8}"; Toggle { checked <=> start-with-windows; toggled => { root.changed(); } } }
+                        Card { title: "Only follow music apps"; hint: "Off: browsers and video players count too."; glyph: "\u{E8D6}";
+                            Toggle { checked <=> only-music-apps; toggled => { root.changed(); } } }
+                        Card { title: "Logs and data"; hint: data-folder; glyph: "\u{E838}"; Button { text: "Open folder"; clicked => { root.open-data(); } } }
+                        Group { text: "Updates"; }
+                        Wide {
+                            Text { text: "LycRomanise v" + version; font-size: 14px; color: Theme.text; }
+                            Hint { text: update-text != "" ? update-text : "You're on the latest version you've checked for."; }
+                            HorizontalLayout { padding-top: 4px; alignment: start; Button { text: "Check now"; clicked => { root.check-updates-now(); } } }
+                        }
+                        Card { title: "Check for updates automatically"; glyph: "\u{E895}"; Toggle { checked <=> check-updates; toggled => { root.changed(); } } }
+                        Group { text: "Keyboard shortcuts"; }
+                        Card { title: "Global shortcuts"; glyph: "\u{E765}"; Toggle { checked <=> hotkeys; toggled => { root.changed(); } } }
+                        Wide {
+                            for k in [
+                                { key: "Ctrl + Alt + L", what: "Full lyrics window" },
+                                { key: "Ctrl + Alt + K", what: "Lock or unlock the strip" },
+                                { key: "Ctrl + Alt + H", what: "Hide or show the strip" },
+                                { key: "Ctrl + Alt + Left / Right", what: "Lyrics earlier or later" },
+                                { key: "Ctrl + Alt + Space", what: "Play or pause" },
+                            ]: HorizontalLayout {
+                                height: 26px;
+                                Text { text: k.key; width: 190px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                                Text { text: k.what; color: Theme.text.with-alpha(0.75); vertical-alignment: center; }
+                            }
+                        }
+                        Group { text: "About"; }
+                        Wide { Text { color: Theme.text; wrap: word-wrap; text: "LycRomanise shows synced, romanized lyrics on your desktop for whatever Spotify, Apple Music or any other player is playing.\n\nLyrics come from Spicy Lyrics, BiniLyrics, your imported files, Musixmatch, Unison, NetEase Cloud Music, LRCLIB, QQ Music, KuGou and Genius. Not affiliated with any of them, or with Spotify, Apple or Lyricify.\n\nBuilt with Rust and Direct2D; renders on the GPU and sleeps when nothing is playing."; } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export struct PickRow { key: string, name: string, summary: string, preview: string, chosen: bool, usable: bool }
+
+export component PickerWindow inherits Window {
+    title: "Choose lyrics - LycRomanise";
+    icon: @image-url("../assets/logo.png");
+    preferred-width: 620px;
+    preferred-height: 560px;
+    background: Theme.base;
+    in property <string> song;
+    in property <string> status;
+    in property <[PickRow]> rows;
+    callback use-source(string);
+    callback automatic();
+
+    VerticalLayout {
+        padding: 16px; spacing: 10px;
+        Text { text: song; font-size: 16px; font-weight: 600; color: Theme.text; wrap: word-wrap; }
+        Hint { text: status; }
+        ListView {
+            for r in rows: Rectangle {
+                height: col.preferred-height + 16px;
+                border-radius: 8px;
+                background: r.chosen ? Theme.accent.with-alpha(0.18) : transparent;
+                col := HorizontalLayout {
+                    padding: 8px; spacing: 10px;
+                    VerticalLayout {
+                        Text { text: r.name + (r.chosen ? "  (showing now)" : ""); color: Theme.text; font-weight: 600; }
+                        Hint { text: r.summary; }
+                        Text { text: r.preview; color: Theme.text.with-alpha(0.8); font-size: 12px; wrap: word-wrap; }
+                    }
+                    Button { text: "Use this"; enabled: r.usable && !r.chosen; clicked => { root.use-source(r.key); } }
+                }
+            }
+        }
+        HorizontalLayout { alignment: end;
+            Button { text: "Go back to automatic"; clicked => { root.automatic(); } }
+        }
+    }
+}
