@@ -1,0 +1,74 @@
+# Builds LycRomanise and publishes a GitHub release whenever a version tag (v3.0.0, v3.1.0, ...) is pushed.
+# The release gets the portable LycRomanise.exe and the LycRomanise_Setup.exe installer, which is
+# what the app's own update check downloads. Notes come from "Release Notes/v<version>.md".
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and release (e.g. v3.0.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+
+      - name: Work out the version
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ github.event.inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $version = $tag.TrimStart("v")
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --release --lib
+
+      - name: Build the app
+        shell: pwsh
+        run: |
+          cargo build --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\lycromanise.exe dist\LycRomanise.exe
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" "installer\installer.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Release notes
+        id: notes
+        shell: pwsh
+        run: |
+          $file = "Release Notes/${{ steps.ver.outputs.tag }}.md"
+          if (-not (Test-Path $file)) { "LycRomanise ${{ steps.ver.outputs.tag }}" | Set-Content release-notes.md; $file = "release-notes.md" }
+          "file=$file" >> $env:GITHUB_OUTPUT
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: LycRomanise ${{ steps.ver.outputs.tag }}
+          body_path: ${{ steps.notes.outputs.file }}
+          files: |
+            dist/LycRomanise_Setup.exe
+            dist/LycRomanise.exe
+          make_latest: true
