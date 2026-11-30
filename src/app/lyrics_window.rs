@@ -700,6 +700,8 @@ impl Win {
                         // This word's own slice of the row: halfway into the gaps beside it.
                         let left = if i == 0 || ri > 0 { r.left - self.font } else { neighbour_mid(&text.words[i - 1], r, true) };
                         let right = if i + 1 >= n || ri + 1 < wd.rows.len() { r.right + self.font } else { neighbour_mid(&text.words[i + 1], r, false) };
+                        // A neighbour that sits further along than the gap (a joined syllable) still bounds this slice.
+                        let right = text.words.get(i + 1).and_then(|nx| nx.rows.iter().find(|o| o.top <= (r.top + r.bottom) / 2.0 && (r.top + r.bottom) / 2.0 <= o.bottom && o.left >= r.left)).map_or(right, |o| right.min(o.left.max(r.right)));
                         ctx.PushAxisAlignedClip(&rect(left, r.top - self.font * 0.15, right, r.bottom + self.font * 0.1), D2D1_ANTIALIAS_MODE_ALIASED);
                         if f < 1.0 { fill_with(&brush(ctx, dim)?); }
                         if fr >= 1.0 {
@@ -739,12 +741,15 @@ impl Win {
 
 /// Where a word's slice of the row meets its neighbour's on the same row.
 fn neighbour_mid(other: &Word, r: &D2D_RECT_F, before: bool) -> f32 {
-    let same = other.rows.iter().find(|o| (o.top - r.top).abs() < 2.0);
+    // Same row: the rects overlap vertically (their tops can differ a few pixels with mixed fonts).
+    let mid = (r.top + r.bottom) / 2.0;
+    let same = other.rows.iter().find(|o| o.top <= mid && mid <= o.bottom);
+    // Never reach past the neighbour itself, or this word's colour would paint over the next words.
     match (same, before) {
         (Some(o), true) => (o.right + r.left) / 2.0,
         (Some(o), false) => (r.right + o.left) / 2.0,
-        (None, true) => r.left - 1000.0,
-        (None, false) => r.right + 1000.0,
+        (None, true) => r.left - (r.bottom - r.top) * 0.3,
+        (None, false) => r.right + (r.bottom - r.top) * 0.3,
     }
 }
 
