@@ -757,7 +757,10 @@ fn neighbour_mid(other: &Word, r: &D2D_RECT_F, before: bool) -> f32 {
 fn edge(r: &D2D_RECT_F, f: f32) -> (f32, f32) {
     let w = r.right - r.left;
     let e = 14.0f32.min(w * 0.4);
-    (r.left + w * f - e, r.left + w * f + 0.1)
+    // The soft edge trails the sweep point, so the sweep runs to right + e: the last letter is
+    // fully lit by the time the word ends instead of snapping from half lit.
+    let p = r.left + (w + e) * f;
+    (p - e, p + 0.1)
 }
 
 fn grad(ctx: &ID2D1DeviceContext, c: C, a: f32, b: f32) -> Result<ID2D1Brush> {
