@@ -75,6 +75,18 @@ pub fn post(msg: u32) {
     if h != 0 { unsafe { let _ = PostMessageW(Some(HWND(h as *mut _)), msg, WPARAM(0), LPARAM(0)); } }
 }
 
+/// Saves and ends the process at once. Tearing the windows and the UI toolkit down one by one
+/// crashed on quit (exception 0x87a), above all with the settings window open during an update.
+pub fn exit_now() -> ! {
+    if let Some(a) = APP.get() && let Ok(s) = a.settings.read() { s.save(); }
+    crate::core::infra::log("quit");
+    unsafe {
+        use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        let _ = TerminateProcess(GetCurrentProcess(), 0);
+    }
+    std::process::exit(0)
+}
+
 pub fn init() -> &'static App {
     let settings = Arc::new(RwLock::new(AppSettings::load()));
     let chain = Arc::new(LyricsChain::new(settings.clone()));

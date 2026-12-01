@@ -137,7 +137,7 @@ fn command(hwnd: HWND, id: usize) {
             OPEN_SETTINGS => { drop(s); super::settings_ui::open(); return; }
             WEB => { drop(s); open(&super::web::url()); return; }
             OPEN_FOLDER => { drop(s); open(&crate::core::infra::PATHS.data.to_string_lossy()); return; }
-            QUIT => { drop(s); remove(hwnd); unsafe { let _ = DestroyWindow(hwnd); } return; }
+            QUIT => { drop(s); remove(hwnd); super::exit_now(); }
             i if (DISPLAY_BASE..DISPLAY_BASE + 3).contains(&i) => {
                 s.display = [DisplayMode::RomanizedOnly, DisplayMode::OriginalAndRomanized, DisplayMode::OriginalOnly][i - DISPLAY_BASE];
                 look_changed = true;

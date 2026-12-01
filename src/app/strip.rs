@@ -1035,7 +1035,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         super::WM_TRAY => { super::tray::on_tray(hwnd, lp); LRESULT(0) }
         super::WM_QUIT_APP => { super::tray::run(hwnd, super::tray::QUIT); LRESULT(0) }
         super::WM_OPEN_LYRICS => { if wp.0 == 1 { super::settings_ui::open(); } else { super::lyrics_window::open(); } LRESULT(0) }
-        WM_DESTROY => { let _ = slint::quit_event_loop(); LRESULT(0) }
+        // The installer closing the app (and any other close) takes the same quick, safe way out.
+        WM_DESTROY => { super::tray::remove(hwnd); super::exit_now() }
         _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
 }
