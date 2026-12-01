@@ -317,6 +317,11 @@ pub fn open() {
         None => {
             let Ok(w) = SettingsWindow::new() else { crate::core::infra::log("settings window failed to open"); return };
             w.global::<Util>().on_parse_colour(|h| colour(&h, Color::from_argb_u8(0, 0, 0, 0)));
+            w.global::<Util>().on_to_hex(|c| if c.alpha() == 255 {
+                format!("#{:02X}{:02X}{:02X}", c.red(), c.green(), c.blue()).into()
+            } else {
+                format!("#{:02X}{:02X}{:02X}{:02X}", c.alpha(), c.red(), c.green(), c.blue()).into()
+            });
             let weak = w.as_weak();
             w.on_changed(move || if let Some(w) = weak.upgrade() { apply(&w); });
             let weak = w.as_weak();

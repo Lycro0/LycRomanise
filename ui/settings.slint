@@ -22,6 +22,7 @@ export global Theme {
 
 export global Util {
     pure callback parse-colour(string) -> color;
+    pure callback to-hex(color) -> string;
 }
 
 component Icon inherits Text {
@@ -143,14 +144,112 @@ component SliderBox inherits HorizontalLayout {
     }
 }
 
+// A swatch that opens a picker (saturation/brightness square, hue bar, quick colours), plus the hex box.
 component ColourBox inherits HorizontalLayout {
     in-out property <string> value;
     callback edited();
+    property <float> h;
+    property <float> s;
+    property <float> v;
+    function set(c: color) {
+        // Keep the colour's transparency (e.g. #80FFFFFF); an unreadable value counts as opaque.
+        let a = Util.parse-colour(root.value).to-hsv().alpha;
+        root.value = Util.to-hex(c.with-alpha(a > 0 ? a : 1));
+        root.edited();
+    }
+    function push() { root.set(hsv(h, s, v)); }
     spacing: 10px;
-    Rectangle {
+    swatch := Rectangle {
         width: 30px; height: 30px; border-radius: 15px;
-        border-width: 2px; border-color: #80808060;
+        border-width: 2px; border-color: sw-touch.has-hover ? Theme.text : #80808060;
         background: Util.parse-colour(value);
+        sw-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                let c = Util.parse-colour(root.value).to-hsv();
+                root.h = c.hue; root.s = c.saturation; root.v = c.value;
+                popup.show();
+            }
+        }
+        popup := PopupWindow {
+            x: -220px; y: parent.height + 6px;
+            width: 252px;
+            close-policy: close-on-click-outside;
+            Rectangle {
+                background: Theme.card;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Theme.card-stroke;
+                drop-shadow-blur: 16px;
+                drop-shadow-color: #00000060;
+                VerticalLayout {
+                    padding: 12px; spacing: 12px;
+                    sv := Rectangle {
+                        height: 150px;
+                        border-radius: 6px;
+                        clip: true;
+                        background: hsv(root.h, 1, 1);
+                        Rectangle { background: @linear-gradient(90deg, #ffffff 0%, #ffffff00 100%); }
+                        Rectangle { background: @linear-gradient(180deg, #00000000 0%, #000000 100%); }
+                        Rectangle {
+                            x: root.s * parent.width - 7px; y: (1 - root.v) * parent.height - 7px;
+                            width: 14px; height: 14px; border-radius: 7px;
+                            border-width: 2px; border-color: white;
+                            background: hsv(root.h, root.s, root.v);
+                            drop-shadow-blur: 3px; drop-shadow-color: #00000080;
+                        }
+                        sv-touch := TouchArea {
+                            mouse-cursor: crosshair;
+                            function pick() {
+                                root.s = max(0, min(1, self.mouse-x / self.width));
+                                root.v = 1 - max(0, min(1, self.mouse-y / self.height));
+                                root.push();
+                            }
+                            pointer-event(e) => { if e.kind == PointerEventKind.down { self.pick(); } }
+                            moved => { if self.pressed { self.pick(); } }
+                        }
+                    }
+                    Rectangle {
+                        height: 14px;
+                        border-radius: 7px;
+                        background: @linear-gradient(90deg, #ff0000 0%, #ffff00 16.67%, #00ff00 33.33%, #00ffff 50%, #0000ff 66.67%, #ff00ff 83.33%, #ff0000 100%);
+                        Rectangle {
+                            x: root.h / 360 * parent.width - 7px; y: 0;
+                            width: 14px; height: 14px; border-radius: 7px;
+                            border-width: 2px; border-color: white;
+                            background: hsv(root.h, 1, 1);
+                            drop-shadow-blur: 3px; drop-shadow-color: #00000080;
+                        }
+                        hue-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            function pick() {
+                                root.h = max(0, min(359.9, self.mouse-x / self.width * 360));
+                                if root.s == 0 && root.v == 0 { root.s = 1; root.v = 1; }
+                                root.push();
+                            }
+                            pointer-event(e) => { if e.kind == PointerEventKind.down { self.pick(); } }
+                            moved => { if self.pressed { self.pick(); } }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for c in [#ffffff, #9a9a9a, #000000, #e5263b, #ff9a5c, #ffd23f, #1ed760, #3df2ff, #4f8cff, #b06cff] : Rectangle {
+                            width: 18px; height: 18px; border-radius: 9px;
+                            background: c;
+                            border-width: 1px; border-color: q-touch.has-hover ? Theme.text : #80808060;
+                            q-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    let k = c.to-hsv();
+                                    root.h = k.hue; root.s = k.saturation; root.v = k.value;
+                                    root.set(c);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     LineEdit { width: 124px; text <=> root.value; placeholder-text: "#RRGGBB"; edited => { root.edited(); } }
 }
