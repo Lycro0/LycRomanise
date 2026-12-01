@@ -97,7 +97,7 @@ fn build_text(g: &Gfx, ctx1: &ID2D1DeviceContext1, round: &ID2D1StrokeStyle, lin
         }
         rows.sort_by(|a, b| a.top.total_cmp(&b.top));
         let width = rows.iter().map(|r| r.right - r.left).sum();
-        words.push(Word { rows, start: line.words[i].start, end: line.words[i].end, width });
+        words.push(Word { rows, start: line.words[i].start, end: line.sung_end(i), width });
     }
     let _ = (ctx1, round, tol);
     Ok(Text { layout: l, glow_w: if glow > 0.0 { font * 0.2 } else { 0.0 }, height: m.height, words })

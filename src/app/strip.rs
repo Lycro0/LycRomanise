@@ -306,7 +306,7 @@ impl View {
                 if i > from && !words[i].joined { pos += 1; }
                 let len = words[i].text.encode_utf16().count() as u32;
                 let (x0, x1) = gfx::range_rects(&l, pos, len).first().map(|r| (r.left, r.right)).unwrap_or((0.0, row_w));
-                row.words.push((x0, x1, words[i].start, words[i].end));
+                row.words.push((x0, x1, words[i].start, line.sung_end(i)));
                 pos += len;
             }
             let tr = Instant::now();

@@ -30,6 +30,16 @@ pub struct LyricLine {
 }
 
 impl LyricLine {
+    /// When word i should be fully sung. Some sources let a word run past the next word's start,
+    /// which made the next words start filling before this one finished; cut it at that start.
+    pub fn sung_end(&self, i: usize) -> i64 {
+        let w = &self.words[i];
+        match self.words.get(i + 1) {
+            Some(n) if n.start > w.start && n.start < w.end => n.start,
+            _ => w.end,
+        }
+    }
+
     pub fn text(&self) -> String {
         let mut s = String::new();
         for w in &self.words {
