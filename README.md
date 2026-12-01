@@ -11,6 +11,9 @@
   ·
   <a href="assets/LycRomanise-Trailer.mp4"><b>Watch the trailer</b></a>
 </p>
+<p align="center">
+  <a href="assets/LycRomanise-Trailer.mp4"><img src="assets/LycRomanise-Trailer.webp" alt="LycRomanise trailer: the lyrics strip filling in word by word, romanized Korean and Japanese, four looks, and the full lyrics window" width="100%"></a>
+</p>
 
 > Version 3 is a rewrite in Rust. Version 2 was C# and .NET, and version 1 was Python. It's one 18 MB exe, draws on the GPU with Direct2D, runs the strip at 60 frames a second and does nothing while the music is paused. Settings from v2 carry over.
 
