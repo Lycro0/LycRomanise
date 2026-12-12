@@ -135,6 +135,7 @@ struct Win {
     snap: bool,
     last: Instant,
     // cover and backdrop
+    caption: String,
     cover_version: u64,
     cover: Option<ID2D1Bitmap1>,
     blurred: Option<(ID2D1Bitmap1, u32, u32)>,
@@ -224,7 +225,7 @@ fn create() -> Result<()> {
             rows: Rc::new(Vec::new()), synced: true, duration: 0, version: u64::MAX, empty: None, credit: String::new(),
             blocks: Vec::new(), layout_key: (0, 0, 0), font: s.lyrics_font_size.clamp(18.0, 80.0) as f32, scroll: 0.0, user_scroll: 0.0,
             user_until: None, hover: None, active: -1, snap: true, last: Instant::now(),
-            cover_version: u64::MAX, cover: None, blurred: None, drift: 0.0,
+            caption: String::new(), cover_version: u64::MAX, cover: None, blurred: None, drift: 0.0,
             panel_hidden: s.lyrics_panel_hidden, tools: 1.0, tools_goal: 1.0, moved_at: Instant::now(), hit: Hit::None, pressed: Hit::None,
         }));
         Ok(())
@@ -606,17 +607,26 @@ impl Win {
         let mut moving = (target - self.scroll).abs() > 0.5;
         let pad = self.pad();
         let f = self.font;
+        // Every line beyond the eighth neighbour uses the same stagger.
+        let k = (1.0 - (-dt * 10.0).exp()) as f32;
+        let steps: [f32; 9] = if user {
+            // The wheel target already eases through self.scroll.
+            [(1.0 - (-dt * 36.0).exp()) as f32; 9]
+        } else {
+            std::array::from_fn(|d| {
+                let rate = m.scroll * 0.83 / (1.0 + d as f64 * m.stagger);
+                (1.0 - (-dt * rate).exp()) as f32
+            })
+        };
         for i in 0..self.blocks.len() {
-            let dist = if self.active < 0 { 0 } else { (i as i64 - self.active).unsigned_abs() as usize };
-            let rate = if user { 14.0 } else { m.scroll * 0.83 / (1.0 + dist.min(8) as f64 * m.stagger) };
+            let dist = if self.active < 0 { 0 } else { i.abs_diff(self.active as usize) };
             let scroll = self.scroll;
             let b = &mut self.blocks[i];
             let goal_y = b.top - scroll;
-            b.y += (goal_y - b.y) * (1.0 - (-dt * rate).exp()) as f32;
+            b.y += (goal_y - b.y) * steps[dist.min(8)];
             let is_active = i as i64 == self.active;
             let goal_o = if !self.synced { 0.85 } else if is_active { 1.0 } else if self.hover == Some(i) { 0.75 } else if user { 0.6 } else { m.dim as f32 };
             let goal_s = if is_active || !self.synced { 1.0 } else { 0.965 };
-            let k = (1.0 - (-dt * 10.0).exp()) as f32;
             b.opacity += (goal_o - b.opacity) * k;
             b.scale += (goal_s - b.scale) * k;
             moving |= (goal_y - b.y).abs() > 0.5 || (goal_o - b.opacity).abs() > 0.004 || (goal_s - b.scale).abs() > 0.0005;
@@ -814,21 +824,23 @@ pub fn tick() {
         let n = a.media.lock().unwrap();
         (n.track.clone(), n.cover.clone(), n.cover_version, n.position_ms())
     };
-    let (version, rows, loading, result) = {
-        let sh = a.shown.lock().unwrap();
-        (sh.version, sh.rows.clone(), sh.loading, sh.result.as_ref().map(|r| (r.timing, r.instrumental && r.lines.is_empty(), r.lines.is_empty(), r.provider.clone(), r.credit_required)))
-    };
     WIN.with(|wn| {
         let mut wn = wn.borrow_mut();
         let Some(w) = wn.as_mut() else { return };
         if !w.visible { return; }
         let title = match &track { Some(tr) => format!("{} \u{B7} {} - Lyrics", tr.title, tr.artist), None => "Lyrics - LycRomanise".into() };
-        unsafe { let _ = SetWindowTextW(w.hwnd, &HSTRING::from(title)); }
+        if title != w.caption {
+            unsafe { let _ = SetWindowTextW(w.hwnd, &HSTRING::from(title.as_str())); }
+            w.caption = title;
+        }
         if cover_version != w.cover_version {
             w.cover_version = cover_version;
             w.load_cover(cover.as_deref().map(|v| v.as_slice()));
         }
-        if version != w.version {
+        let update = a.shown.lock().unwrap().change_since(w.version, |r| {
+            (r.timing, r.instrumental && r.lines.is_empty(), r.lines.is_empty(), r.provider.clone(), r.credit_required)
+        });
+        if let Some((version, rows, loading, result)) = update {
             w.version = version;
             crate::core::infra::log(&format!("lyrics window: v{version} loading={loading} rows={}", rows.len()));
             let empty = if track.is_none() { Some("Play a song to see its lyrics here.".to_string()) }
@@ -846,7 +858,7 @@ pub fn tick() {
             };
             let synced = result.as_ref().is_none_or(|r| r.0 != Timing::None);
             let dur = track.as_ref().map(|tr| tr.seconds as i64 * 1000).unwrap_or(0);
-            w.set_lyrics(Rc::new(if loading { Vec::new() } else { rows }), synced, dur, empty);
+            w.set_lyrics(Rc::new(rows), synced, dur, empty);
         }
         let q = std::time::Instant::now();
         let r = GFX.with(|g| w.frame(g.borrow().as_ref().unwrap(), t, playing, &s, track.as_ref(), position));

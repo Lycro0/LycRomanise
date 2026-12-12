@@ -782,29 +782,34 @@ impl Strip {
             let (wd, hd) = (w as f32 / sc, h as f32 / sc);
             let _ = (wd, hd);
             ctx.SetTransform(&Matrix3x2::identity());
+            // Ease the visible alpha while keeping the animation clock linear on reversal.
+            let smooth = |x: f32| x * x * (3.0 - 2.0 * x);
+            let alpha = smooth(self.fade);
             if s.glow && std::env::var_os("LYC_NOSHADOW").is_none() && let Some(fx) = &self.shadow {
                 fx.SetInput(0, &content, true);
                 let sd = (14.0f32 / 3.0 * sc).to_le_bytes();
                 let _ = fx.SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION.0 as u32, D2D1_PROPERTY_TYPE_FLOAT, &sd);
                 let o = color(&s.outline_color);
-                let v: Vec<u8> = [o.r, o.g, o.b, 0.55 * self.fade].iter().flat_map(|f| f.to_le_bytes()).collect();
-                let _ = fx.SetValue(D2D1_SHADOW_PROP_COLOR.0 as u32, D2D1_PROPERTY_TYPE_VECTOR4, &v);
+                let v = [o.r, o.g, o.b, 0.55 * alpha].map(f32::to_le_bytes);
+                let _ = fx.SetValue(D2D1_SHADOW_PROP_COLOR.0 as u32, D2D1_PROPERTY_TYPE_VECTOR4, v.as_flattened());
                 ctx.DrawImage(&fx.GetOutput()?, None, None, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
             }
-            ctx.DrawBitmap(&content, None, self.fade, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None);
+            ctx.DrawBitmap(&content, None, alpha, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None);
             if self.controls > 0.01 && let Some(f) = &self.icons {
                 ctx.SetTransform(&Matrix3x2::scale(sc, sc));
                 let n = visible_buttons(s);
                 let left = wd - 10.0 - n as f32 * 36.0;
-                let a = self.controls * self.fade;
+                let a = smooth(self.controls) * alpha;
+                let border = ctx.CreateSolidColorBrush(&fade(color("#40FFFFFF"), a), None)?;
+                let ink = ctx.CreateSolidColorBrush(&fade(color("#FFFFFFFF"), a), None)?;
                 for i in 0..n {
                     let cx = left + i as f32 * 36.0 + 18.0;
                     let fill = if self.pressed == Some(i) && self.hot == Some(i) { "#FFE5263B" } else if self.hot == Some(i) { "#CC3A3A44" } else { "#99202024" };
                     let e = D2D1_ELLIPSE { point: gfx::pt(cx, 21.0), radiusX: 14.5, radiusY: 14.5 };
                     ctx.FillEllipse(&e, &ctx.CreateSolidColorBrush(&fade(color(fill), a), None)?);
-                    ctx.DrawEllipse(&e, &ctx.CreateSolidColorBrush(&fade(color("#40FFFFFF"), a), None)?, 1.0, None);
+                    ctx.DrawEllipse(&e, &border, 1.0, None);
                     let glyph = [BUTTONS[i].0];
-                    ctx.DrawText(&glyph, f, &rect(cx - 15.0, 6.0, cx + 15.0, 36.0), &ctx.CreateSolidColorBrush(&fade(color("#FFFFFFFF"), a), None)?, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                    ctx.DrawText(&glyph, f, &rect(cx - 15.0, 6.0, cx + 15.0, 36.0), &ink, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                 }
                 ctx.SetTransform(&Matrix3x2::identity());
             }
@@ -831,12 +836,8 @@ pub fn tick() {
     let s = a.settings.read().unwrap().clone();
     let (t, playing) = a.lyric_time();
     let track = a.media.lock().unwrap().track.clone();
-    let (version, rows, loading, result) = {
-        let sh = a.shown.lock().unwrap();
-        (sh.version, sh.rows.clone(), sh.loading, sh.result.as_ref().map(|r| (r.timing != Timing::None, r.instrumental && r.lines.is_empty())))
-    };
     let lyrics_open = super::lyrics_window::is_open();
-    super::lyrics_window::tick();
+    if lyrics_open { super::lyrics_window::tick(); }
     STRIP.with(|st| {
         let mut st = st.borrow_mut();
         let Some(strip) = st.as_mut() else { return };
@@ -877,7 +878,10 @@ pub fn tick() {
             strip.view.set_lyrics(Rc::new(Vec::new()), true, 0);
             strip.view.show_title_card(s.show_title_card.then(|| name.clone()));
         }
-        if version != strip.version {
+        let update = a.shown.lock().unwrap().change_since(strip.version, |r| {
+            (r.timing != Timing::None, r.instrumental && r.lines.is_empty())
+        });
+        if let Some((version, rows, loading, result)) = update {
             strip.version = version;
             let dur = track.as_ref().map(|tr| tr.seconds as i64 * 1000).unwrap_or(0);
             if loading {

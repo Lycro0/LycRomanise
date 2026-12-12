@@ -56,6 +56,37 @@ pub struct Shown {
     pub version: u64,
 }
 
+impl Shown {
+    // Both views retain their own layout. Only copy new data under the lock,
+    // then release it before doing layout or calling Direct2D.
+    fn change_since<T>(&self, version: u64, metadata: impl FnOnce(&LyricsResult) -> T)
+        -> Option<(u64, Vec<Row>, bool, Option<T>)>
+    {
+        if self.version == version { return None; }
+        let rows = if self.loading { Vec::new() } else { self.rows.clone() };
+        Some((self.version, rows, self.loading, self.result.as_ref().map(metadata)))
+    }
+}
+
+#[cfg(test)]
+mod view_updates {
+    use super::Shown;
+
+    #[test]
+    fn each_view_consumes_a_revision_independently() {
+        let mut shown = Shown::default();
+        let (version, _, _, _) = shown.change_since(u64::MAX, |_| ()).unwrap();
+        assert!(shown.change_since(version, |_| ()).is_none());
+        shown.loading = true;
+        shown.version += 1;
+        for _ in 0..2 {
+            let (next, rows, loading, _) = shown.change_since(version, |_| ()).unwrap();
+            assert!(loading && rows.is_empty());
+            assert!(shown.change_since(next, |_| ()).is_none());
+        }
+    }
+}
+
 pub struct App {
     pub settings: Arc<RwLock<AppSettings>>,
     pub chain: Arc<LyricsChain>,
