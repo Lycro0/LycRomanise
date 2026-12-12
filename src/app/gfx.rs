@@ -146,6 +146,14 @@ impl Surface {
         }
     }
 
+    /// Rebind the swap-chain bitmap after Direct2D reports D2DERR_RECREATE_TARGET.
+    /// Display changes and graphics-driver resets can invalidate this bitmap while
+    /// leaving the D3D device and swap chain usable.
+    pub fn recover_target(&self) -> Result<()> {
+        unsafe { self.ctx.SetTarget(None); }
+        self.bind()
+    }
+
     pub fn resize(&mut self, w: u32, h: u32) -> Result<()> {
         let (w, h) = (w.max(1), h.max(1));
         if (w, h) == (self.w, self.h) { return Ok(()); }
@@ -166,6 +174,10 @@ impl Surface {
     }
 
     pub fn brush(&self, c: D2D1_COLOR_F) -> Result<ID2D1SolidColorBrush> { unsafe { self.ctx.CreateSolidColorBrush(&c, None) } }
+}
+
+pub fn target_was_lost(error: &windows::core::Error) -> bool {
+    error.code().0 == 0x8899_000C_u32 as i32
 }
 
 pub fn rect(l: f32, t: f32, r: f32, b: f32) -> D2D_RECT_F { D2D_RECT_F { left: l, top: t, right: r, bottom: b } }

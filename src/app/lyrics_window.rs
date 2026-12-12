@@ -863,7 +863,21 @@ pub fn tick() {
         let q = std::time::Instant::now();
         let r = GFX.with(|g| w.frame(g.borrow().as_ref().unwrap(), t, playing, &s, track.as_ref(), position));
         if std::env::var_os("LYC_TRACE").is_some() { crate::core::infra::log(&format!("lyrics frame={}", q.elapsed().as_micros())); }
-        if let Err(e) = r { crate::core::infra::log(&format!("lyrics draw: {e}")); }
+        if let Err(e) = r {
+            crate::core::infra::log(&format!("lyrics draw: {e}"));
+            if gfx::target_was_lost(&e) {
+                match w.surf.recover_target() {
+                    Ok(()) => {
+                        w.blurred = None;
+                        w.cover = None;
+                        w.cover_version = u64::MAX;
+                        w.settled = false;
+                        crate::core::infra::log("lyrics render target recovered");
+                    }
+                    Err(recover) => crate::core::infra::log(&format!("lyrics target recovery: {recover}")),
+                }
+            }
+        }
     });
 }
 

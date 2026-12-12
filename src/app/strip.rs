@@ -896,12 +896,28 @@ pub fn tick() {
             }
         }
         let t_draw = Instant::now();
+        let mut recovered = false;
         let until = match GFX.with(|g| strip.draw(g.borrow().as_ref().unwrap(), t, &s)) {
             Ok(u) => u,
-            Err(e) => { crate::core::infra::log(&format!("strip draw: {e}")); i64::MAX }
+            Err(e) => {
+                crate::core::infra::log(&format!("strip draw: {e}"));
+                if gfx::target_was_lost(&e) {
+                    match strip.surf.recover_target() {
+                        Ok(()) => {
+                            recovered = true;
+                            strip.content = None;
+                            strip.shadow = unsafe { strip.surf.ctx.CreateEffect(&CLSID_D2D1Shadow).ok() };
+                            crate::core::infra::log("strip render target recovered");
+                        }
+                        Err(recover) => crate::core::infra::log(&format!("strip target recovery: {recover}")),
+                    }
+                }
+                i64::MAX
+            }
         };
         let animating = strip.fade != target || strip.controls != ctl;
         let delay = if animating || (playing && until == i64::MIN) { 10 }
+            else if recovered { 100 }
             else if !playing { 0 }
             else if until == i64::MAX { 1000 }
             else { (until - t).clamp(16, 1000) as u32 };

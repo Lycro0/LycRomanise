@@ -370,7 +370,7 @@ export component SettingsWindow inherits Window {
     callback import-file();
 
     init => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
-    changed page => { scroller.viewport-y = 0; }
+    changed page => { scroller.content-y = 0; }
     changed dark => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
 
     HorizontalLayout {

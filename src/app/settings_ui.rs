@@ -418,3 +418,97 @@ pub fn open() {
 
 #[allow(dead_code)]
 fn unused(_: SharedString) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_saved_settings_control_round_trips() {
+        let w = SettingsWindow::new().expect("settings window");
+        w.set_display_index(1);
+        w.set_style_index(0);
+        w.set_word_lift(3.5);
+        w.set_word_glow(false);
+        w.set_motion_index(4);
+        w.set_lyrics_font_size(54.0);
+        w.set_lyrics_on_top(true);
+        w.set_unsung("#112233".into());
+        w.set_sung("#445566".into());
+        w.set_next_line("#778899".into());
+        w.set_sub_colour("#AABBCC".into());
+        w.set_outline_colour("#010203".into());
+        w.set_font_family("Arial".into());
+        w.set_font_size(42.0);
+        w.set_bold(false);
+        w.set_outline_width(2.5);
+        w.set_glow(false);
+        w.set_smooth(false);
+        w.set_theme_index(2);
+        w.set_translation(true);
+        w.set_language_index(7);
+        w.set_backing(false);
+        w.set_next_line_shown(false);
+        w.set_title_card(false);
+        w.set_sources(ModelRc::new(VecModel::from(vec![SourceRow {
+            key: "lrclib".into(),
+            name: "LRCLIB".into(),
+            detail: "test".into(),
+            enabled: false,
+        }])));
+        w.set_prefer_word(false);
+        w.set_spotify_client_id(" client-id ".into());
+        w.set_prefetch(false);
+        w.set_locked(true);
+        w.set_hide_lock_icon(true);
+        w.set_strip_width(1230.0);
+        w.set_align_index(2);
+        w.set_hide_paused(true);
+        w.set_hide_with_lyrics(true);
+        w.set_taskbar(true);
+        w.set_offset_ms(750.0);
+        w.set_web_enabled(true);
+        w.set_web_port(9123);
+        w.set_hide_strip(true);
+        w.set_now_playing_file(false);
+        w.set_start_with_windows(true);
+        w.set_only_music_apps(false);
+        w.set_check_updates(false);
+        w.set_hotkeys(false);
+
+        let mut s = AppSettings::default();
+        read(&w, &mut s);
+
+        assert_eq!(s.display, DisplayMode::OriginalAndRomanized);
+        assert_eq!(s.strip_style, StripStyle::Classic);
+        assert_eq!(s.word_lift, 3.5);
+        assert!(!s.word_glow);
+        assert_eq!(s.lyrics_motion, LyricsMotion::Snappy);
+        assert_eq!(s.lyrics_font_size, 54.0);
+        assert!(s.lyrics_always_on_top);
+        assert_eq!((&s.unsung_color, &s.sung_color, &s.next_line_color), (&"#112233".into(), &"#445566".into(), &"#778899".into()));
+        assert_eq!((&s.sub_color, &s.outline_color), (&"#AABBCC".into(), &"#010203".into()));
+        assert_eq!(s.font_family, "Arial");
+        assert_eq!(s.font_size, 42.0);
+        assert!(!s.bold && !s.glow && !s.smooth_sweep);
+        assert_eq!(s.outline_width, 2.5);
+        assert_eq!(s.theme, ThemeChoice::Light);
+        assert!(s.show_translation);
+        assert_eq!(s.translation_language, "ko");
+        assert!(!s.show_backing_vocals && !s.show_next_line && !s.show_title_card);
+        assert_eq!(s.sources, vec![SourceEntry { key: "lrclib".into(), enabled: false }]);
+        assert!(!s.prefer_word_sync);
+        assert_eq!(s.spotify_client_id.as_deref(), Some("client-id"));
+        assert!(!s.prefetch_next);
+        assert!(s.locked && s.hide_lock_icon);
+        assert_eq!(s.strip_width, 1230.0);
+        assert_eq!(s.align, StripAlign::Right);
+        assert!(s.hide_when_paused && s.hide_strip_with_lyrics_window && s.show_in_taskbar);
+        assert_eq!(s.global_offset_ms, 750);
+        assert!(s.web_enabled && s.hide_desktop_strip);
+        assert_eq!(s.web_port, 9123);
+        assert!(!s.now_playing_file);
+        assert!(s.start_with_windows);
+        assert!(!s.only_music_apps && !s.check_updates && !s.global_hotkeys);
+    }
+}
